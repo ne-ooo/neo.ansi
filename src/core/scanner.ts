@@ -57,10 +57,6 @@ export function findNextAnsiIndex(input: string, fromIndex = 0): number {
   }
 
   ANSI_INTRODUCER_PATTERN.lastIndex = fromIndex
-  if (fromIndex === 0) {
-    const match = ANSI_INTRODUCER_PATTERN.exec(input)
-    return match?.index ?? -1
-  }
   return ANSI_INTRODUCER_PATTERN.test(input)
     ? ANSI_INTRODUCER_PATTERN.lastIndex - 1
     : -1

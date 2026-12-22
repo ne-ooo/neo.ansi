@@ -5,8 +5,46 @@ development dependency. Every comparison verifies output equality before the
 benchmark is registered.
 
 ```bash
-npm run bench
+lpm run bench
 ```
+
+## Detection optimization: September 22, 2026
+
+ANSI introducer detection now uses `RegExp.test()` and its end offset. It no
+longer creates a match array for searches that start at offset zero. Stripping
+also skips an unused ESC search when the first introducer is a C1 control.
+The sequence grammar and string-detachment rules retain their existing behavior.
+
+Baseline: commit `2e9d228`, package version `1.1.0`. Candidate: the working tree
+with this optimization. Environment: Apple M5 Pro, 48 GiB physical memory,
+macOS 27.0 (arm64), Node.js 26.5.0, Vitest 3.2.7.
+
+The focused Vitest benchmark consumes each result. A follow-up used identical
+source bundles, a 100 ms warmup, and five alternating samples per version.
+Each sample ran for at least 120 ms. The table reports median microseconds
+from that follow-up.
+
+| Operation | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| Detect ANSI after a plain text prefix | 0.0244 µs | 0.0183 µs | 1.33× |
+| Parse metadata from the same string | 0.248 µs | 0.245 µs | 1.01× |
+| Strip short SGR text | 0.0723 µs | 0.0723 µs | 1.00× |
+| Strip a C1 OSC with a 100,000-character payload | 29.6 µs | 28.0 µs | 1.06× |
+
+Detection shows a small but consistent gain. Metadata parsing and short SGR
+stripping remain effectively unchanged. These results measure selected inputs
+and do not establish a general speedup for every stripping operation.
+
+Run the focused benchmark:
+
+```bash
+lpm exec vitest bench --run test/benchmarks/detection.bench.ts --pool=forks --maxWorkers=1 --minWorkers=1
+```
+
+For a baseline comparison, copy the same benchmark file into a separate
+checkout at `2e9d228`. Keep the runtime and dependencies identical.
+[Recorded output](test/benchmarks/results/detection-2026-09-22.txt) includes
+the Vitest runs and alternating samples.
 
 ## Reference run
 
@@ -78,7 +116,7 @@ For useful comparisons:
 
 1. Install from the committed lockfile with `lpm install --frozen-lockfile`.
 2. Use the same Node version and an otherwise idle machine.
-3. Run `npm run bench` more than once and compare the reported variance.
+3. Run `lpm run bench` more than once and compare the reported variance.
 4. Keep only workloads where both packages produce identical output.
 5. Record the exact environment and package lock revision with published
    results.

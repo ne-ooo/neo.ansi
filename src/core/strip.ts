@@ -226,9 +226,6 @@ export function strip(input: string, options?: StripOptions): string {
   if (firstAnsi === -1) return finalizeScannedString(input.length, input)
 
   const firstIsEsc = input.charCodeAt(firstAnsi) === 0x1b
-  const firstEsc = firstIsEsc
-    ? firstAnsi
-    : input.indexOf('\x1b', firstAnsi + 1)
   const preserveMask = createPreserveMask(options?.preserve)
   const shouldPreserve = preserveMask !== 0
 
@@ -237,7 +234,7 @@ export function strip(input: string, options?: StripOptions): string {
     : firstAnsi
 
   if (!shouldPreserve && firstC1 === -1) {
-    return stripEscSequences(input, firstEsc)
+    return stripEscSequences(input, firstAnsi)
   }
 
   const parts: string[] = []

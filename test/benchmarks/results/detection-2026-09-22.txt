@@ -1,0 +1,200 @@
+neo.ansi performance, September 22, 2026
+Baseline: 2e9d22873d393653455d2ea6aaa2b66879c2c0aa (1.1.0)
+Candidate: working tree optimization
+Apple M5 Pro, macOS 27.0 arm64, 48 GiB physical memory, Node.js 26.5.0
+Vitest latency columns use milliseconds. Alternating samples use microseconds.
+
+BASELINE VITEST
+› Executing vitest
+Benchmarking is an experimental feature.
+Breaking changes might not follow SemVer, please pin Vitest's version when using it.
+
+ RUN  v3.2.7 /Users/tolga/Documents/Projects/neo/neo.ansi
+
+stdout | test/benchmarks/detection.bench.ts:6:9
+Runtime: Node.js 26.5.0, darwin/arm64
+
+
+ ✓ test/benchmarks/detection.bench.ts > ANSI detection and scanning 11541ms
+     name                                     hz     min     max    mean     p75     p99    p995    p999     rme  samples
+   · strip: short plain             8,633,479.17  0.0000  0.1067  0.0001  0.0001  0.0002  0.0002  0.0014  ±0.43%  2590044
+   · strip: short SGR               4,484,216.52  0.0001  0.3840  0.0002  0.0002  0.0003  0.0007  0.0149  ±1.01%  1345370
+   · strip: prefixed SGR            2,800,519.03  0.0002  0.4487  0.0004  0.0003  0.0006  0.0014  0.0145  ±0.87%   840156
+   · strip: mixed CLI               3,312,201.01  0.0002  0.1883  0.0003  0.0003  0.0005  0.0008  0.0082  ±0.51%   993661
+   · strip: short C1                2,652,347.81  0.0002  0.1839  0.0004  0.0004  0.0006  0.0008  0.0015  ±0.38%   795705
+   · strip: sparse SGR, 10k chars     962,144.97  0.0007  0.2230  0.0010  0.0010  0.0017  0.0027  0.0142  ±0.92%   288644
+   · strip: C1 OSC, 100k payload       32,221.96  0.0250  0.1258  0.0310  0.0312  0.0563  0.0627  0.0785  ±0.41%     9667
+   · hasAnsi: short plain          10,643,652.20  0.0000  0.0991  0.0001  0.0001  0.0002  0.0002  0.0004  ±0.34%  3193096
+   · parse: short plain             9,968,705.95  0.0000  3.3290  0.0001  0.0001  0.0002  0.0002  0.0004  ±2.21%  2990613
+   · hasAnsi: short SGR             9,975,279.63  0.0000  0.2576  0.0001  0.0001  0.0002  0.0002  0.0005  ±0.50%  2992584
+   · parse: short SGR               1,301,532.10  0.0005  7.5949  0.0008  0.0007  0.0014  0.0023  0.0127  ±5.00%   390460
+   · hasAnsi: prefixed SGR         10,282,062.13  0.0000  0.1845  0.0001  0.0001  0.0002  0.0002  0.0003  ±0.48%  3084619
+   · parse: prefixed SGR            1,600,529.42  0.0005  0.1855  0.0006  0.0006  0.0010  0.0011  0.0064  ±0.51%   480161
+   · hasAnsi: mixed CLI            10,334,092.23  0.0000  0.1686  0.0001  0.0001  0.0002  0.0002  0.0003  ±0.23%  3100228
+   · parse: mixed CLI                 850,424.95  0.0010  0.2755  0.0012  0.0012  0.0017  0.0020  0.0188  ±0.61%   255128
+
+ BENCH  Summary
+
+  hasAnsi: short plain - test/benchmarks/detection.bench.ts > ANSI detection and scanning
+    1.03x faster than hasAnsi: mixed CLI
+    1.04x faster than hasAnsi: prefixed SGR
+    1.07x faster than hasAnsi: short SGR
+    1.07x faster than parse: short plain
+    1.23x faster than strip: short plain
+    2.37x faster than strip: short SGR
+    3.21x faster than strip: mixed CLI
+    3.80x faster than strip: prefixed SGR
+    4.01x faster than strip: short C1
+    6.65x faster than parse: prefixed SGR
+    8.18x faster than parse: short SGR
+    11.06x faster than strip: sparse SGR, 10k chars
+    12.52x faster than parse: mixed CLI
+    330.32x faster than strip: C1 OSC, 100k payload
+
+✓ Done · exited 0 in 12.41s
+
+CANDIDATE VITEST
+› Executing vitest
+Benchmarking is an experimental feature.
+Breaking changes might not follow SemVer, please pin Vitest's version when using it.
+
+ RUN  v3.2.7 /Users/tolga/Documents/Projects/neo/neo.ansi
+
+stdout | test/benchmarks/detection.bench.ts:6:9
+Runtime: Node.js 26.5.0, darwin/arm64
+
+
+ ✓ test/benchmarks/detection.bench.ts > ANSI detection and scanning 11560ms
+     name                                     hz     min     max    mean     p75     p99    p995    p999     rme  samples
+   · strip: short plain            11,740,283.54  0.0000  0.0207  0.0001  0.0001  0.0001  0.0002  0.0002  ±0.05%  3522086
+   · strip: short SGR               7,169,411.56  0.0001  3.0208  0.0001  0.0001  0.0002  0.0003  0.0004  ±2.02%  2150824
+   · strip: prefixed SGR            3,629,962.04  0.0002  0.1527  0.0003  0.0003  0.0004  0.0004  0.0005  ±0.26%  1088989
+   · strip: mixed CLI               3,750,442.56  0.0002  0.1278  0.0003  0.0003  0.0004  0.0004  0.0005  ±0.26%  1125133
+   · strip: short C1                2,920,497.49  0.0002  1.8002  0.0003  0.0003  0.0005  0.0005  0.0008  ±1.19%   876150
+   · strip: sparse SGR, 10k chars   1,154,293.21  0.0007  1.9160  0.0009  0.0009  0.0012  0.0013  0.0024  ±1.30%   346288
+   · strip: C1 OSC, 100k payload       35,461.50  0.0233  0.0755  0.0282  0.0283  0.0310  0.0314  0.0458  ±0.07%    10639
+   · hasAnsi: short plain          12,956,639.14  0.0000  0.0468  0.0001  0.0001  0.0001  0.0002  0.0002  ±0.07%  3886992
+   · parse: short plain            11,825,715.88  0.0000  0.1582  0.0001  0.0001  0.0001  0.0002  0.0002  ±0.33%  3547715
+   · hasAnsi: short SGR            12,782,685.77  0.0000  0.0185  0.0001  0.0001  0.0001  0.0002  0.0002  ±0.05%  3834806
+   · parse: short SGR               1,848,583.81  0.0005  0.1483  0.0005  0.0005  0.0008  0.0009  0.0011  ±0.37%   554576
+   · hasAnsi: prefixed SGR         12,521,799.71  0.0000  0.0461  0.0001  0.0001  0.0002  0.0002  0.0002  ±0.14%  3756540
+   · parse: prefixed SGR            1,756,148.24  0.0004  0.3566  0.0006  0.0005  0.0008  0.0010  0.0033  ±0.60%   526845
+   · hasAnsi: mixed CLI            12,172,405.04  0.0000  0.1221  0.0001  0.0001  0.0001  0.0002  0.0002  ±0.15%  3651722
+   · parse: mixed CLI               1,015,892.66  0.0008  0.1722  0.0010  0.0010  0.0013  0.0015  0.0069  ±0.49%   304768
+
+ BENCH  Summary
+
+  hasAnsi: short plain - test/benchmarks/detection.bench.ts > ANSI detection and scanning
+    1.01x faster than hasAnsi: short SGR
+    1.03x faster than hasAnsi: prefixed SGR
+    1.06x faster than hasAnsi: mixed CLI
+    1.10x faster than parse: short plain
+    1.10x faster than strip: short plain
+    1.81x faster than strip: short SGR
+    3.45x faster than strip: mixed CLI
+    3.57x faster than strip: prefixed SGR
+    4.44x faster than strip: short C1
+    7.01x faster than parse: short SGR
+    7.38x faster than parse: prefixed SGR
+    11.22x faster than strip: sparse SGR, 10k chars
+    12.75x faster than parse: mixed CLI
+    365.37x faster than strip: C1 OSC, 100k payload
+
+✓ Done · exited 0 in 12.02s
+
+ALTERNATING BUNDLE FOLLOW-UP
+{
+  "node": "v26.5.0",
+  "platform": "darwin/arm64",
+  "method": "Identical esbuild bundles; 100ms warmup; five alternating samples per version of at least 120ms; median microseconds; consumed output.",
+  "results": [
+    {
+      "name": "ansi: detect prefixed SGR",
+      "baseline_us": 0.024445539530240996,
+      "candidate_us": 0.018331907577146353,
+      "speedup": 1.333496769355103,
+      "samples_us": [
+        [
+          0.024241047815283922,
+          0.02421339447134786,
+          0.024445539530240996,
+          0.024603528519293073,
+          0.02915396248876361
+        ],
+        [
+          0.01851892004506243,
+          0.01840749351904404,
+          0.01804237900497662,
+          0.018331907577146353,
+          0.017417473474897294
+        ]
+      ]
+    },
+    {
+      "name": "ansi: parse prefixed SGR",
+      "baseline_us": 0.24786236679058188,
+      "candidate_us": 0.24470440864600335,
+      "speedup": 1.0129051951374808,
+      "samples_us": [
+        [
+          0.25070912471276396,
+          0.243647990255786,
+          0.24593886680327906,
+          0.2815696855936183,
+          0.24786236679058188
+        ],
+        [
+          0.24470440864600335,
+          0.24119582194533765,
+          0.24976829760666006,
+          0.275335989905942,
+          0.23299610172781945
+        ]
+      ]
+    },
+    {
+      "name": "ansi: strip short SGR",
+      "baseline_us": 0.07225664318400755,
+      "candidate_us": 0.07231184091593872,
+      "speedup": 0.9992366709071157,
+      "samples_us": [
+        [
+          0.07225664318400755,
+          0.0712227971986468,
+          0.07166343206927425,
+          0.07233045506599972,
+          0.07363055835071784
+        ],
+        [
+          0.0726494835936555,
+          0.07155918306499705,
+          0.07217294641246157,
+          0.07231184091593872,
+          0.07242993541767292
+        ]
+      ]
+    },
+    {
+      "name": "ansi: strip C1 OSC 100k",
+      "baseline_us": 29.617957317073312,
+      "candidate_us": 28.043992325581417,
+      "speedup": 1.0561248545934077,
+      "samples_us": [
+        [
+          29.657418780487916,
+          29.495314878048724,
+          29.61854682926836,
+          29.617957317073312,
+          29.56498975609753
+        ],
+        [
+          28.12629837209305,
+          27.93292627906974,
+          28.087277209302385,
+          28.043992325581417,
+          27.62812500000006
+        ]
+      ]
+    }
+  ]
+}
