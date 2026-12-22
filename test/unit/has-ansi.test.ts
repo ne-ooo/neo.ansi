@@ -48,9 +48,18 @@ describe('hasAnsi', () => {
   })
 
   it('should be fast for strings without ANSI', () => {
-    // Fast path using string.includes()
+    // Fast path using non-global introducer test
     const longText = 'a'.repeat(10000)
     expect(hasAnsi(longText)).toBe(false)
+  })
+
+  it('should handle tiny (<4 char) and large (>=4096 char) inputs accurately', () => {
+    expect(hasAnsi('a')).toBe(false)
+    expect(hasAnsi('abc')).toBe(false)
+    expect(hasAnsi('\x1b')).toBe(true)
+    expect(hasAnsi('a\x1b')).toBe(true)
+    expect(hasAnsi('a\u009b')).toBe(true)
+    expect(hasAnsi('a'.repeat(5000) + '\x1b[0m')).toBe(true)
   })
 })
 

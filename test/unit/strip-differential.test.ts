@@ -1,16 +1,27 @@
 import { describe, expect, it } from 'vitest'
+import { ANSI_STRIP_PATTERN } from '../../src/core/constants.js'
+import {
+  findNextAnsiIndex,
+  scanAnsiSequence,
+  scannedSequenceEnd,
+} from '../../src/core/scanner.js'
 import { parse } from '../../src/core/state-machine.js'
 import { strip } from '../../src/core/strip.js'
 import { AnsiType } from '../../src/types.js'
 
 const corpusBytes = [
   0x07,
+  0x18,
+  0x1a,
   0x1b,
   0x20,
   0x2f,
   0x30,
   0x3a,
   0x3b,
+  0x3c,
+  0x3d,
+  0x3e,
   0x3f,
   0x40,
   0x50,
@@ -23,8 +34,14 @@ const corpusBytes = [
   0x6d,
   0x7e,
   0x7f,
+  0x80,
+  0x85,
   0x90,
+  0x91,
+  0x97,
   0x98,
+  0x99,
+  0x9a,
   0x9b,
   0x9c,
   0x9d,
@@ -90,6 +107,22 @@ describe('strip differential behavior', () => {
       expect(strip(input, { preserve })).toBe(
         stripWithParseReference(input, preserve)
       )
+    }
+  })
+
+  it('matches scanAnsiSequence() sequence boundaries directly with ANSI_STRIP_PATTERN', () => {
+    for (const input of corpus) {
+      let scannerStripped = ''
+      let cursor = 0
+      let seqStart = findNextAnsiIndex(input)
+      while (seqStart !== -1) {
+        if (seqStart > cursor) scannerStripped += input.slice(cursor, seqStart)
+        cursor = scannedSequenceEnd(scanAnsiSequence(input, seqStart))
+        seqStart = findNextAnsiIndex(input, cursor)
+      }
+      if (cursor < input.length) scannerStripped += input.slice(cursor)
+
+      expect(input.replace(ANSI_STRIP_PATTERN, '')).toBe(scannerStripped)
     }
   })
 })

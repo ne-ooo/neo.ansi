@@ -66,13 +66,32 @@ export const CHAR_CODE = {
 /** Candidate controls for native control-string payload searches. */
 export const ANSI_INTRODUCER_PATTERN =
   /[\u001b\u0090\u0098\u009b-\u009f]/g
+export const ANSI_INTRODUCER_TEST_PATTERN =
+  /[\u001b\u0090\u0098\u009b-\u009f]/
 export const C1_ANSI_PATTERN = /[\u0090\u0098\u009b-\u009f]/g
 export const OSC_STRING_CANDIDATE_PATTERN =
   /[\u0007\u0018\u001a\u001b\u0080-\u009f]/g
+export const OSC_STRING_CANDIDATE_TEST_PATTERN =
+  /[\u0007\u0018\u001a\u001b\u0080-\u009f]/
 export const STRING_CANDIDATE_PATTERN = /[\u0018\u001a\u001b\u0080-\u009f]/g
+export const STRING_CANDIDATE_TEST_PATTERN = /[\u0018\u001a\u001b\u0080-\u009f]/
+/**
+ * Order-resolved, linear-time ECMA-48 sequence pattern for default strip().
+ * Each branch commits on its introducer and every payload quantifier class is
+ * disjoint from its following terminator/canceler, ensuring O(n) worst-case
+ * work without catastrophic backtracking and matching scanAnsiSequence().
+ */
+export const ANSI_STRIP_PATTERN =
+  /\u001b(?:\[[\u0030-\u003f]*[\u0020-\u002f]*[\u0040-\u007e]?|\][^\u0007\u0018\u001a\u001b\u0080-\u009f]*(?:\u001b\\|[\u0007\u0018\u001a\u0080-\u008f\u0091-\u0097\u0099\u009a\u009c])?|[PX^_][^\u0018\u001a\u001b\u0080-\u009f]*(?:\u001b\\|[\u0018\u001a\u0080-\u008f\u0091-\u0097\u0099\u009a\u009c])?|[\u0020-\u002f]*[\u0030-\u007e]?)|\u009b[\u0030-\u003f]*[\u0020-\u002f]*[\u0040-\u007e]?|\u009d[^\u0007\u0018\u001a\u001b\u0080-\u009f]*(?:\u001b\\|[\u0007\u0018\u001a\u0080-\u008f\u0091-\u0097\u0099\u009a\u009c])?|[\u0090\u0098\u009e\u009f][^\u0018\u001a\u001b\u0080-\u009f]*(?:\u001b\\|[\u0018\u001a\u0080-\u008f\u0091-\u0097\u0099\u009a\u009c])?|\u009c/g
 export const STRING_SEARCH_THRESHOLD = 8
 /** Use native RegExp search only when its setup cost beats a byte loop. */
 export const REGEXP_SCAN_THRESHOLD = 16
+/** Minimum subject length before invoking SIMD character-class RegExps. */
+export const REGEXP_MIN_SUBJECT_LENGTH = 4
+/** Minimum input length where retaining a source string becomes material. */
+export const MEMORY_DETACH_THRESHOLD = 4096
+/** V8 allocates flat strings directly for slices shorter than 13 code units. */
+export const V8_SLICED_STRING_MIN_LENGTH = 13
 
 /**
  * ECMA-48 byte ranges used by ESC and CSI sequences.

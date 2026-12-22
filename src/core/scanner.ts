@@ -35,17 +35,6 @@ const SCAN_TYPE = {
   Simple: 7,
 } as const
 
-export type AnsiSequenceVisitor = (
-  type: AnsiType,
-  start: number,
-  end: number,
-  parameterStart: number,
-  parameterEnd: number,
-  intermediateStart: number,
-  intermediateEnd: number,
-  finalIndex: number
-) => void
-
 /** Find the next supported ESC/C1 introducer at or after `fromIndex`. */
 export function findNextAnsiIndex(input: string, fromIndex = 0): number {
   if (input.length - fromIndex < REGEXP_SCAN_THRESHOLD) {
@@ -254,64 +243,4 @@ export function scanAnsiSequence(input: string, start: number): number {
   }
 
   return packSequence(cursor, SCAN_TYPE.Unknown)
-}
-
-/**
- * Scan every sequence and expose CSI byte offsets to metadata consumers.
- */
-export function scanAnsiSequences(
-  input: string,
-  firstSequenceStart: number,
-  visit: AnsiSequenceVisitor
-): void {
-  let sequenceStart = firstSequenceStart
-
-  while (sequenceStart !== -1) {
-    const packed = scanAnsiSequence(input, sequenceStart)
-    const type = scannedSequenceType(packed)
-    const end = scannedSequenceEnd(packed)
-    let parameterStart = -1
-    let parameterEnd = -1
-    let intermediateStart = -1
-    let intermediateEnd = -1
-    let finalIndex = -1
-
-    if (type === AnsiType.CSI) {
-      parameterStart =
-        input.charCodeAt(sequenceStart) === CHAR_CODE.ESC
-          ? sequenceStart + 2
-          : sequenceStart + 1
-      parameterEnd = parameterStart
-
-      while (
-        parameterEnd < end &&
-        isCsiParamByte(input.charCodeAt(parameterEnd))
-      ) {
-        parameterEnd++
-      }
-
-      intermediateStart = parameterEnd
-      intermediateEnd = intermediateStart
-      while (
-        intermediateEnd < end &&
-        isCsiIntermediateByte(input.charCodeAt(intermediateEnd))
-      ) {
-        intermediateEnd++
-      }
-      finalIndex = end - 1
-    }
-
-    visit(
-      type,
-      sequenceStart,
-      end,
-      parameterStart,
-      parameterEnd,
-      intermediateStart,
-      intermediateEnd,
-      finalIndex
-    )
-
-    sequenceStart = findNextAnsiIndex(input, end)
-  }
 }

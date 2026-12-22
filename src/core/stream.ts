@@ -8,8 +8,14 @@
 
 import { findNextAnsiIndex } from './scanner.js'
 import {
+  ANSI_INTRODUCER_TEST_PATTERN,
+  isAnsiC1Code,
   OSC_STRING_CANDIDATE_PATTERN,
+  OSC_STRING_CANDIDATE_TEST_PATTERN,
+  REGEXP_MIN_SUBJECT_LENGTH,
+  REGEXP_SCAN_THRESHOLD,
   STRING_CANDIDATE_PATTERN,
+  STRING_CANDIDATE_TEST_PATTERN,
   STRING_SEARCH_THRESHOLD,
 } from './constants.js'
 import { finalizeScannedString } from './string-memory.js'
@@ -35,24 +41,148 @@ class AnsiStreamingStripper implements StreamingStripper {
   private pendingHighSurrogate = ''
 
   write(chunk: string): string {
-    const input = chunk
+    const len = chunk.length
+    if (len === 0) return ''
+
+    const state = this.state
+
+    // Fast path: chunk inside an OSC or string-control payload with no
+    // terminator or canceler produces no visible output and allocates nothing.
+    if (state === StreamState.Osc) {
+      if (len < REGEXP_MIN_SUBJECT_LENGTH) {
+        let hasCandidate = false
+        for (let i = 0; i < len; i++) {
+          const code = chunk.charCodeAt(i)
+          if (
+            code === 0x07 ||
+            code === 0x18 ||
+            code === 0x1a ||
+            code === 0x1b ||
+            (code >= 0x80 && code <= 0x9f)
+          ) {
+            hasCandidate = true
+            break
+          }
+        }
+        if (!hasCandidate) return ''
+        return this.writeSlow(chunk, false)
+      }
+
+      if (!OSC_STRING_CANDIDATE_TEST_PATTERN.test(chunk)) {
+        return ''
+      }
+      return this.writeSlow(chunk, true)
+    }
+
+    if (state === StreamState.StringControl) {
+      if (len < REGEXP_MIN_SUBJECT_LENGTH) {
+        let hasCandidate = false
+        for (let i = 0; i < len; i++) {
+          const code = chunk.charCodeAt(i)
+          if (
+            code === 0x18 ||
+            code === 0x1a ||
+            code === 0x1b ||
+            (code >= 0x80 && code <= 0x9f)
+          ) {
+            hasCandidate = true
+            break
+          }
+        }
+        if (!hasCandidate) return ''
+        return this.writeSlow(chunk, false)
+      }
+
+      if (!STRING_CANDIDATE_TEST_PATTERN.test(chunk)) {
+        return ''
+      }
+      return this.writeSlow(chunk, true)
+    }
+
+    // Fast path: plain ground-state chunk with no pending surrogate.
+    if (state === StreamState.Ground && this.pendingHighSurrogate.length === 0) {
+      if (len < REGEXP_MIN_SUBJECT_LENGTH) {
+        let hasAnsi = false
+        for (let i = 0; i < len; i++) {
+          const code = chunk.charCodeAt(i)
+          if (code === 0x1b || isAnsiC1Code(code)) {
+            hasAnsi = true
+            break
+          }
+        }
+        if (!hasAnsi) {
+          const lastCode = chunk.charCodeAt(len - 1)
+          if (isHighSurrogate(lastCode)) {
+            this.pendingHighSurrogate = String.fromCharCode(lastCode)
+            return chunk.slice(0, len - 1)
+          }
+          return chunk
+        }
+        return this.writeSlow(chunk, false)
+      }
+
+      const firstCode = chunk.charCodeAt(0)
+      if (firstCode !== 0x1b && !isAnsiC1Code(firstCode)) {
+        if (!ANSI_INTRODUCER_TEST_PATTERN.test(chunk)) {
+          const lastCode = chunk.charCodeAt(len - 1)
+          if (isHighSurrogate(lastCode)) {
+            this.pendingHighSurrogate = String.fromCharCode(lastCode)
+            return chunk.slice(0, len - 1)
+          }
+          return chunk
+        }
+        return this.writeSlow(chunk, true)
+      }
+    }
+
+    return this.writeSlow(chunk, false)
+  }
+
+  end(): string {
+    const tail = this.pendingHighSurrogate
+    this.state = StreamState.Ground
+    this.pendingHighSurrogate = ''
+    return tail
+  }
+
+  private writeSlow(input: string, initialRegexMatched: boolean): string {
+    const len = input.length
     const initialState = this.state
     const hadPendingAtStart = this.pendingHighSurrogate.length > 0
-    const parts: string[] = []
+    let firstPart: string | undefined
+    let parts: string[] | undefined
     let inputWasTransformed = initialState !== StreamState.Ground
-    let regexWasUsed = false
+    let regexMatched = initialRegexMatched
     let cursor = 0
 
-    while (cursor < input.length) {
+    while (cursor < len) {
       if (this.state === StreamState.Ground) {
         const sequenceStart = findNextAnsiIndex(input, cursor)
         if (sequenceStart === -1) {
-          if (cursor < input.length) parts.push(input.slice(cursor))
+          const tail = cursor === 0 ? input : input.slice(cursor)
+          if (parts !== undefined) {
+            parts.push(tail)
+          } else if (firstPart !== undefined) {
+            parts = [firstPart, tail]
+          } else {
+            firstPart = tail
+          }
           break
         }
 
+        if (len - cursor >= REGEXP_SCAN_THRESHOLD) {
+          regexMatched = true
+        }
+
         if (cursor < sequenceStart) {
-          parts.push(input.slice(cursor, sequenceStart))
+          const segment = input.slice(cursor, sequenceStart)
+          if (parts !== undefined) {
+            parts.push(segment)
+          } else if (firstPart !== undefined) {
+            parts = [firstPart, segment]
+          } else {
+            firstPart = segment
+          }
         }
         cursor = sequenceStart
         inputWasTransformed = true
@@ -66,10 +196,9 @@ class AnsiStreamingStripper implements StreamingStripper {
         continue
       }
 
-      const code = input.charCodeAt(cursor)
-
       switch (this.state) {
-        case StreamState.Escape:
+        case StreamState.Escape: {
+          const code = input.charCodeAt(cursor)
           if (code === 0x5b) {
             this.state = StreamState.CsiParameter
             cursor++
@@ -95,86 +224,106 @@ class AnsiStreamingStripper implements StreamingStripper {
             this.state = StreamState.Ground
           }
           break
+        }
 
         case StreamState.EscapeIntermediate:
-          if (code >= 0x20 && code <= 0x2f) {
-            cursor++
-          } else if (code >= 0x30 && code <= 0x7e) {
-            this.state = StreamState.Ground
-            cursor++
-          } else {
-            this.state = StreamState.Ground
+          while (cursor < len) {
+            const code = input.charCodeAt(cursor)
+            if (code >= 0x20 && code <= 0x2f) {
+              cursor++
+            } else {
+              if (code >= 0x30 && code <= 0x7e) cursor++
+              this.state = StreamState.Ground
+              break
+            }
           }
           break
 
         case StreamState.CsiParameter:
-          if (code >= 0x30 && code <= 0x3f) {
-            cursor++
-          } else if (code >= 0x20 && code <= 0x2f) {
-            this.state = StreamState.CsiIntermediate
-            cursor++
-          } else if (code >= 0x40 && code <= 0x7e) {
-            this.state = StreamState.Ground
-            cursor++
-          } else {
-            this.state = StreamState.Ground
+          while (cursor < len) {
+            const code = input.charCodeAt(cursor)
+            if (code >= 0x30 && code <= 0x3f) {
+              cursor++
+            } else if (code >= 0x20 && code <= 0x2f) {
+              this.state = StreamState.CsiIntermediate
+              cursor++
+              break
+            } else {
+              if (code >= 0x40 && code <= 0x7e) cursor++
+              this.state = StreamState.Ground
+              break
+            }
           }
           break
 
         case StreamState.CsiIntermediate:
-          if (code >= 0x20 && code <= 0x2f) {
-            cursor++
-          } else if (code >= 0x40 && code <= 0x7e) {
-            this.state = StreamState.Ground
-            cursor++
-          } else {
-            this.state = StreamState.Ground
+          while (cursor < len) {
+            const code = input.charCodeAt(cursor)
+            if (code >= 0x20 && code <= 0x2f) {
+              cursor++
+            } else {
+              if (code >= 0x40 && code <= 0x7e) cursor++
+              this.state = StreamState.Ground
+              break
+            }
           }
           break
 
         case StreamState.Osc:
-          if (input.length - cursor >= STRING_SEARCH_THRESHOLD) {
+          if (
+            len >= REGEXP_SCAN_THRESHOLD &&
+            len - cursor >= STRING_SEARCH_THRESHOLD
+          ) {
             OSC_STRING_CANDIDATE_PATTERN.lastIndex = cursor
             if (!OSC_STRING_CANDIDATE_PATTERN.test(input)) {
-              cursor = input.length
+              cursor = len
               break
             }
-            regexWasUsed = true
+            regexMatched = true
             cursor = OSC_STRING_CANDIDATE_PATTERN.lastIndex - 1
           }
 
-          {
+          while (cursor < len) {
             const stringCode = input.charCodeAt(cursor)
-            if (stringCode === 0x07 || stringCode === 0x9c) {
+            if (
+              stringCode === 0x07 ||
+              stringCode === 0x9c ||
+              stringCode === 0x18 ||
+              stringCode === 0x1a
+            ) {
               this.state = StreamState.Ground
               cursor++
-            } else if (stringCode === 0x18 || stringCode === 0x1a) {
-              this.state = StreamState.Ground
-              cursor++
-            } else if (stringCode === 0x1b) {
+              break
+            }
+            if (stringCode === 0x1b) {
               this.state = StreamState.StringEscape
               cursor++
-            } else if (stringCode >= 0x80 && stringCode <= 0x9f) {
+              break
+            }
+            if (stringCode >= 0x80 && stringCode <= 0x9f) {
               this.startC1(stringCode)
               cursor++
-            } else {
-              cursor++
+              break
             }
+            cursor++
           }
           break
 
         case StreamState.StringControl:
-          if (input.length - cursor >= STRING_SEARCH_THRESHOLD) {
+          if (
+            len >= REGEXP_SCAN_THRESHOLD &&
+            len - cursor >= STRING_SEARCH_THRESHOLD
+          ) {
             STRING_CANDIDATE_PATTERN.lastIndex = cursor
             if (!STRING_CANDIDATE_PATTERN.test(input)) {
-              cursor = input.length
+              cursor = len
               break
             }
-            regexWasUsed = true
+            regexMatched = true
             cursor = STRING_CANDIDATE_PATTERN.lastIndex - 1
           }
 
-          {
+          while (cursor < len) {
             const stringCode = input.charCodeAt(cursor)
             if (
               stringCode === 0x9c ||
@@ -183,20 +332,24 @@ class AnsiStreamingStripper implements StreamingStripper {
             ) {
               this.state = StreamState.Ground
               cursor++
-            } else if (stringCode === 0x1b) {
+              break
+            }
+            if (stringCode === 0x1b) {
               this.state = StreamState.StringEscape
               cursor++
-            } else if (stringCode >= 0x80 && stringCode <= 0x9f) {
+              break
+            }
+            if (stringCode >= 0x80 && stringCode <= 0x9f) {
               this.startC1(stringCode)
               cursor++
-            } else {
-              cursor++
+              break
             }
+            cursor++
           }
           break
 
         case StreamState.StringEscape:
-          if (code === 0x5c) {
+          if (input.charCodeAt(cursor) === 0x5c) {
             this.state = StreamState.Ground
             cursor++
           } else {
@@ -208,41 +361,34 @@ class AnsiStreamingStripper implements StreamingStripper {
       }
     }
 
-    const hadPendingHighSurrogate = this.pendingHighSurrogate.length > 0
-    const visibleOutput = parts.join('')
+    const visibleOutput =
+      parts !== undefined ? parts.join('') : (firstPart ?? '')
     const output = this.completeVisibleOutput(visibleOutput)
     const outputIsOwned =
-      parts.length > 1 &&
-      !hadPendingHighSurrogate &&
+      parts !== undefined &&
+      !hadPendingAtStart &&
       output.length === visibleOutput.length
 
-    const detachUnowned =
-      inputWasTransformed ||
-      hadPendingAtStart ||
-      output.length !== input.length
+    const detachUnowned = inputWasTransformed || hadPendingAtStart
 
     return finalizeScannedString(
-      input.length,
+      len,
       output,
       outputIsOwned,
       detachUnowned,
-      regexWasUsed
+      regexMatched
     )
   }
 
-  end(): string {
-    const tail = this.pendingHighSurrogate
-    this.state = StreamState.Ground
-    this.pendingHighSurrogate = ''
-    return tail
-  }
-
   private completeVisibleOutput(output: string): string {
-    const completed = this.pendingHighSurrogate + output
+    const completed =
+      this.pendingHighSurrogate.length > 0
+        ? this.pendingHighSurrogate + output
+        : output
     this.pendingHighSurrogate = ''
 
     const finalIndex = completed.length - 1
-    if (isHighSurrogate(completed.charCodeAt(finalIndex))) {
+    if (finalIndex >= 0 && isHighSurrogate(completed.charCodeAt(finalIndex))) {
       this.pendingHighSurrogate = String.fromCharCode(
         completed.charCodeAt(finalIndex)
       )

@@ -4,7 +4,12 @@
  * Fast detection without full parsing.
  */
 
-import { findNextAnsiIndex } from '../core/scanner.js'
+import {
+  ANSI_INTRODUCER_TEST_PATTERN,
+  CHAR_CODE,
+  isAnsiC1Code,
+  REGEXP_MIN_SUBJECT_LENGTH,
+} from '../core/constants.js'
 import { releaseRegexSubject } from '../core/string-memory.js'
 
 /**
@@ -24,9 +29,20 @@ import { releaseRegexSubject } from '../core/string-memory.js'
  * ```
  */
 export function hasAnsi(input: string): boolean {
-  const result = findNextAnsiIndex(input) !== -1
-  releaseRegexSubject(input.length)
-  return result
+  const len = input.length
+  if (len < REGEXP_MIN_SUBJECT_LENGTH) {
+    for (let i = 0; i < len; i++) {
+      const code = input.charCodeAt(i)
+      if (code === CHAR_CODE.ESC || isAnsiC1Code(code)) return true
+    }
+    return false
+  }
+
+  const found = ANSI_INTRODUCER_TEST_PATTERN.test(input)
+  if (found) {
+    releaseRegexSubject(true)
+  }
+  return found
 }
 
 /**

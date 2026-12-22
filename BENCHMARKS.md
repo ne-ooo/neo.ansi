@@ -8,6 +8,66 @@ benchmark is registered.
 lpm run bench
 ```
 
+## Full-stack optimization: December 22, 2026
+
+Replaced the default `strip()` double-scan + JS scanner path with an
+order-resolved, linear-time ECMA-48 RegExp (`ANSI_STRIP_PATTERN`) guarded
+against V8's `< 4`-unit Irregexp tier-up cliff, while routing large
+(`>= 4096`) inputs that begin with control-string introducers (OSC/DCS/SOS/PM/APC)
+to the standalone candidate-search scanner. Fixed `releaseRegexSubject()` using
+a dedicated `/^/.test('')` pattern invoked on every match (eliminating a 7.5×
+V8 `CompilationCacheRegExp` slowdown on 1MB strings while still clearing
+`RegExp.input` even for short sliced inputs), switched `copyScannedString` to
+`(' ' + value).slice(1)` with bounded-slack detachment (`inputLength >= 4096`,
+`output.length >= 13`, and `output.length * 2 <= inputLength`), switched
+`hasAnsi()` to a non-global introducer test, refactored `parse()` to a
+single-pass CSI parser, and added zero-allocation fast paths and tight
+per-state loops to `createStreamingStripper()`.
+
+Memory-retention policy note: legacy `RegExp.input` state is always cleared
+after every successful match regardless of input length. Substring detachment
+uses a bounded-slack policy (`inputLength >= 4096`, `output.length >= 13`, and
+`output.length * 2 <= inputLength`), bounding parent retention to ≤2× output
+length for flat inputs `>= 4096`; shorter inputs (`< 4096`) and outputs
+exceeding half the input length (including caller-provided V8 sliced inputs)
+are returned without an extra copy.
+
+Environment: macOS (arm64), Node.js 24.22.1, Vitest 3.2.7, `strip-ansi@7.2.0`.
+Results are operations per second from one `lpm run bench` run; higher is
+better.
+
+| Workload | neo.ansi (before) | neo.ansi (after) | strip-ansi | Relative vs strip-ansi |
+|---|---:|---:|---:|---:|
+| Plain text | 10.61M | 19.99M | 15.76M | 1.27× |
+| Simple SGR | 7.00M | 8.25M | 10.50M | 0.79× |
+| Mixed CLI output | 2.04M | 4.61M | 4.10M | 1.12× |
+| OSC hyperlink | 3.37M | 9.13M | 8.93M | 1.02× |
+| 100 log lines | 195.7K | 388.5K | 375.6K | 1.03× |
+| 10KB sparse ANSI | 1.10M | 2.61M | 404.4K | 6.45× |
+| 1MB plain text | 4.19K | 32.06K | 32.99K | 0.97× |
+| Clustered CSI prefix + 1MB plain tail | 4.14K | 31.90K | 4.15K | 7.69× |
+| 1,000 consecutive sequences | 47.65K | 98.16K | 77.34K | 1.27× |
+| 1,000 CSI parameters | 568.8K | 1.75M | 476.5K | 3.67× |
+| Unterminated CSI parameters | 503.7K | 1.73M | 505.6K | 3.41× |
+
+Selected `neo.ansi` feature benchmarks (before → after on Node.js 24.22.1):
+
+| Feature workload | Before | After | Speedup |
+|---|---:|---:|---:|
+| `parse()` mixed CLI output | 346.1K | 690.4K | 1.99× |
+| `hasAnsi()` short plain | 7.33M | 24.28M | 3.31× |
+| C1 CSI stripping | 3.35M | 12.62M | 3.77× |
+| Sparse CSI: sampled-window trap (1MB) | 3.03K | 32.62K | 10.77× |
+| Sparse CSI: 64KiB boundary trap | 144.4K | 491.4K | 3.40× |
+| 1MB unterminated 7-bit OSC | 3.64K | 4.23K | 1.16× |
+| 1MB unterminated 7-bit DCS | 3.60K | 4.20K | 1.17× |
+| 1MB unterminated C1 OSC | 4.14K | 4.22K | 1.02× |
+| 1MB unterminated C1 DCS | 4.09K | 4.24K | 1.04× |
+| C1 OSC, 100k payload (`detection.bench`) | 34.2K | 42.1K | 1.23× |
+| Streaming 1MB OSC (7-unit chunks) | 80.5 | 340.0 | 4.22× |
+| Streaming 1MB OSC (8-unit chunks) | 139.4 | 383.8 | 2.75× |
+| 1,000 dense sequences with visible text | 36.2K | 90.8K | 2.51× |
+
 ## Detection optimization: September 22, 2026
 
 ANSI introducer detection now uses `RegExp.test()` and its end offset. It no
@@ -97,15 +157,23 @@ equivalent behavior for all of these cases.
 
 ## Implementation notes
 
-- Plain strings return immediately after ESC/C1 introducer detection.
-- Default stripping scans sequences directly and does not allocate parse
-  metadata.
-- The common ESC-only path uses an inlined forward scanner.
-- Native candidate searches skip long control-string payload spans. Short
-  payloads stay on the lower-overhead byte loop.
-- `parse()` deliberately allocates lossless sequence metadata only when the
-  caller requests it.
-- `stripLines()` preallocates its result array.
+- Default stripping uses an order-resolved, linear-time ECMA-48 RegExp
+  (`ANSI_STRIP_PATTERN`) guarded by a tiny byte-loop fast path for inputs
+  shorter than 4 code units (avoiding V8 Irregexp's `< 4`-byte SIMD tier-up
+  cliff), and delegates large (`>= 4096`) inputs whose first sequence is a
+  control string (OSC/DCS/SOS/PM/APC) to the standalone candidate-search
+  scanner (returning plain large inputs immediately on miss).
+- Plain strings skip output copying and `RegExp` state cleanup when
+  `result.length === input.length`.
+- Selective `preserve` stripping uses the allocation-light byte-class scanner.
+- `hasAnsi()` uses a non-global introducer test and clears legacy `RegExp.input`
+  match state via a dedicated `/^/.test('')` pattern on every match.
+- `parse()` parses CSI sequences in a single pass and allocates lossless
+  sequence metadata only when the caller requests it.
+- `stripLines()` preallocates its result array and hoists `preserve` mask
+  computation out of the loop.
+- `createStreamingStripper()` uses zero-allocation fast paths for plain ground
+  chunks and non-terminating control-string chunks, plus tight per-state loops.
 
 The scanner uses ordered, disjoint byte classes. The security suite separately
 verifies large complete, incomplete, repeated, and string-control inputs.

@@ -386,6 +386,76 @@ describe('parse', () => {
       expect(result.text).toBe(longText)
       expect(result.sequences).toHaveLength(2)
     })
+
+    it('should parse large inputs with detached CSI metadata and many segments', () => {
+      const pad = 'x'.repeat(4200)
+      const longParam = '1'.repeat(20)
+      const longInter = ' '.repeat(15)
+      const longPrivate = '?'.repeat(15)
+      const segments = Array.from({ length: 140 }, (_, i) => `\x1b[31m${i}\x1b[0m`).join('')
+      const input =
+        `${pad}` +
+        `\x1b[${longPrivate}${longParam};2${longInter}q` +
+        `\x1b[${longParam}m` +
+        `\x1b[?h` +
+        `\x1b[123\x01` +
+        `\x1b[1;2?m` +
+        `\x1b]0;canceled\u0085` +
+        `${segments}tail`
+
+      const result = parse(input)
+      expect(result.text).toBe(
+        `${pad}\x01${Array.from({ length: 140 }, (_, i) => `${i}`).join('')}tail`
+      )
+      expect(result.sequences[0]).toMatchObject({
+        type: AnsiType.CSI,
+        privateMarker: longPrivate,
+        params: [longParam, '2'],
+        intermediateBytes: longInter,
+        final: 'q',
+      })
+      expect(result.sequences[1]).toMatchObject({
+        type: AnsiType.CSI,
+        params: [longParam],
+        final: 'm',
+      })
+      expect(result.sequences[2]).toMatchObject({
+        type: AnsiType.CSI,
+        privateMarker: '?',
+        params: [],
+        final: 'h',
+      })
+      expect(result.sequences[3]).toMatchObject({
+        type: AnsiType.Unknown,
+        raw: '\x1b[123',
+      })
+      expect(result.sequences[4]).toMatchObject({
+        type: AnsiType.CSI,
+        params: ['1', '2?'],
+        final: 'm',
+      })
+      expect(result.sequences[5]).toMatchObject({
+        type: AnsiType.Unknown,
+        raw: '\x1b]0;canceled\u0085',
+      })
+
+      // Exact 128-part boundary followed by trailing text, private single-param, and unterminated CSI
+      const boundary128 =
+        Array.from({ length: 128 }, () => 'a\x1b[0m').join('') + 'end'
+      expect(parse(boundary128).text).toBe(`${'a'.repeat(128)}end`)
+      expect(parse(`${pad}\x1b[?${longParam}m\x1b[123`).sequences).toEqual([
+        expect.objectContaining({
+          type: AnsiType.CSI,
+          privateMarker: '?',
+          params: [longParam],
+          final: 'm',
+        }),
+        expect.objectContaining({
+          type: AnsiType.Unknown,
+          raw: '\x1b[123',
+        }),
+      ])
+    })
   })
 
   describe('Sequence positions', () => {

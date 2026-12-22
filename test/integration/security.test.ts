@@ -5,7 +5,13 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { strip, parse, hasAnsi } from '../../src/index.js'
+import {
+  AnsiType,
+  createStreamingStripper,
+  strip,
+  parse,
+  hasAnsi,
+} from '../../src/index.js'
 
 describe('Security - adversarial scaling inputs', () => {
   it('should handle deeply repeated introducers', () => {
@@ -159,6 +165,60 @@ describe('Security - Memory safety', () => {
     const secondBatchHeap = process.memoryUsage().heapUsed
 
     expect(secondBatchHeap - firstBatchHeap).toBeLessThan(8 * 1024 * 1024)
+  })
+
+  it('should detach small visible tails and release RegExp subject state across public APIs', () => {
+    const collectGarbage = (
+      globalThis as typeof globalThis & { gc?: () => void }
+    ).gc
+    expect(collectGarbage).toBeTypeOf('function')
+    if (!collectGarbage) {
+      return
+    }
+
+    // Verify RegExp.input is cleared immediately after every matching API call,
+    // including for short sliced inputs backed by multi-megabyte parents.
+    const checkShortSliceRelease = () => {
+      const parent = `${'x'.repeat(2_000_000)}\x1b[31m${'y'.repeat(23)}\x1b[0m`
+      const shortSlice = parent.slice(-32)
+      expect(hasAnsi(shortSlice)).toBe(true)
+      expect(RegExp.input).toBe('')
+      expect(strip(shortSlice)).toBe('y'.repeat(23))
+      expect(RegExp.input).toBe('')
+      expect(strip(shortSlice, { preserve: [AnsiType.OSC] })).toBe('y'.repeat(23))
+      expect(RegExp.input).toBe('')
+      expect(parse(shortSlice).text).toBe('y'.repeat(23))
+      expect(RegExp.input).toBe('')
+      const s = createStreamingStripper()
+      expect(s.write(shortSlice) + s.end()).toBe('y'.repeat(23))
+      expect(RegExp.input).toBe('')
+    }
+    checkShortSliceRelease()
+
+    collectGarbage()
+    const baseline = process.memoryUsage().heapUsed
+    const kept: string[] = []
+
+    for (let i = 0; i < 8; i++) {
+      const payload = `\x1b]0;${'A'.repeat(2_000_000)}\x07${'B'.repeat(40)}${i}`
+      expect(hasAnsi(payload)).toBe(true)
+      expect(RegExp.input).toBe('')
+      kept.push(strip(payload))
+      expect(RegExp.input).toBe('')
+      kept.push(parse(payload).text)
+      expect(RegExp.input).toBe('')
+      const streamer = createStreamingStripper()
+      kept.push(streamer.write(payload) + streamer.end())
+      expect(RegExp.input).toBe('')
+    }
+
+    collectGarbage()
+    const afterHeap = process.memoryUsage().heapUsed
+
+    expect(kept).toHaveLength(24)
+    expect(kept[0]).toBe(`${'B'.repeat(40)}0`)
+    // Retaining all raw 2MB payloads would exceed 16MB; detached tails are <2KB.
+    expect(afterHeap - baseline).toBeLessThan(8 * 1024 * 1024)
   })
 
   it('should handle streaming-like scenarios', () => {

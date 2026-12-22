@@ -103,6 +103,15 @@ describe('strip', () => {
 
     it('should strip C1 OSC terminated by C1 ST', () => {
       expect(strip('\u009d0;Title\u009cText')).toBe('Text')
+      expect(strip(`\u009d0;${'x'.repeat(5000)}\u009cEnd`)).toBe('End')
+      expect(strip(`\u0090${'x'.repeat(5000)}\u009cEnd`)).toBe('End')
+      expect(strip(`\u0098${'x'.repeat(5000)}\u009cEnd`)).toBe('End')
+      expect(strip(`\u009e${'x'.repeat(5000)}\u009cEnd`)).toBe('End')
+      expect(strip(`\u009f${'x'.repeat(5000)}\u009cEnd`)).toBe('End')
+      expect(strip(`prefix\x1b]0;${'x'.repeat(5000)}\x07End`)).toBe('prefixEnd')
+      expect(strip(`prefix\x1bP${'x'.repeat(5000)}\x1b\\End`)).toBe('prefixEnd')
+      expect(strip(`${'x'.repeat(5000)}\x1b`)).toBe('x'.repeat(5000))
+      expect(strip(`a${'x'.repeat(5000)}`)).toBe(`a${'x'.repeat(5000)}`)
     })
 
     it('should handle hyperlinks', () => {
@@ -252,6 +261,10 @@ describe('strip', () => {
     it('should handle string with only ANSI codes', () => {
       expect(strip('\x1b[31m\x1b[0m')).toBe('')
       expect(strip('\x1b[1m\x1b[2m\x1b[0m')).toBe('')
+      expect(strip('\x1b[m')).toBe('')
+      expect(strip('a\x1b')).toBe('a')
+      expect(strip('ab')).toBe('ab')
+      expect(strip('\u009c')).toBe('')
     })
 
     it('should handle consecutive ANSI codes', () => {
@@ -326,6 +339,20 @@ describe('strip with StripOptions.preserve', () => {
       '\x1b[31mRed text\x1b[0m',
       'plain',
     ])
+  })
+
+  it('should read options.preserve only once per call', () => {
+    let reads = 0
+    const options = {
+      get preserve() {
+        reads++
+        return reads === 1 ? [AnsiType.CSI] : []
+      },
+    }
+    expect(strip('\x1b[31mRed\x1b]0;Title\x07\x1b[0m', options)).toBe(
+      '\x1b[31mRed\x1b[0m'
+    )
+    expect(reads).toBe(1)
   })
 })
 
